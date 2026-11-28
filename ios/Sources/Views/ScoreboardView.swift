@@ -5,7 +5,15 @@ struct ScoreboardView: View {
 
     @State private var selectedDate = Date()
     @State private var showDatePicker = false
+    @State private var isScrolled = false
     @State private var state: LoadState<[NBAGame]> = .idle
+
+    private var favoriteTodayGames: [NBAGame] {
+        guard case .loaded(let games) = state else { return [] }
+        return sortGamesWithFavorites(games).filter {
+            settings.isFavorite(teamID: $0.homeTeam.id) || settings.isFavorite(teamID: $0.awayTeam.id)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -13,12 +21,22 @@ struct ScoreboardView: View {
                 CourtBackdrop()
 
                 ScrollView {
-                    VStack(spacing: 16) {
-                        dateBar
-                        contentSection
+                    contentSection
+                        .padding(.horizontal, 16)
+                        .padding(.top, 8)
+                        .padding(.bottom, 16)
+                }
+                .onScrollGeometryChange(for: Bool.self) { geo in
+                    geo.contentOffset.y > 36
+                } action: { _, newValue in
+                    if isScrolled != newValue {
+                        withAnimation(.snappy(duration: 0.25)) {
+                            isScrolled = newValue
+                        }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                }
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    pinnedTopHeader
                 }
                 .refreshable {
                     await loadGames(silent: true)
@@ -71,6 +89,33 @@ struct ScoreboardView: View {
     private var taskTriggerID: String {
         let day = Calendar.current.startOfDay(for: selectedDate).timeIntervalSince1970
         return "\(day)-\(settings.effectiveBaseURLString)-\(settings.useCloudflareProxy)"
+    }
+
+    private var pinnedTopHeader: some View {
+        VStack(spacing: 8) {
+            dateBar
+
+            if isScrolled, !favoriteTodayGames.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(favoriteTodayGames) { game in
+                                NavigationLink {
+                                    GameDetailView(initialGame: game)
+                                } label: {
+                                    CompactFavoriteGamePill(game: game)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 6)
+        .padding(.bottom, 10)
     }
 
     private var dateBar: some View {
@@ -305,5 +350,48 @@ private struct GameCardView: View {
                     game.statusKind == .final && !side.isWinner ? .secondary : .primary
                 )
         }
+    }
+}
+
+private struct CompactFavoriteGamePill: View {
+    @Environment(AppSettings.self) private var settings
+    let game: NBAGame
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "star.fill")
+                .font(.caption2)
+                .foregroundStyle(.orange)
+
+            HStack(spacing: 4) {
+                TeamLogoView(url: game.awayTeam.logoURL, abbreviation: game.awayTeam.abbreviation, size: 18)
+                Text(settings.teamDisplayName(abbreviation: game.awayTeam.abbreviation, fallbackEnglish: game.awayTeam.abbreviation))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+
+            Text(
+                game.statusKind == .scheduled
+                    ? "vs"
+                    : "\(game.awayTeam.score)-\(game.homeTeam.score)"
+            )
+            .font(.caption.weight(.bold).monospacedDigit())
+            .foregroundStyle(game.isLive ? .red : .primary)
+
+            HStack(spacing: 4) {
+                Text(settings.teamDisplayName(abbreviation: game.homeTeam.abbreviation, fallbackEnglish: game.homeTeam.abbreviation))
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                TeamLogoView(url: game.homeTeam.logoURL, abbreviation: game.homeTeam.abbreviation, size: 18)
+            }
+
+            Text(game.localizedStatus(language: settings.language))
+                .font(.caption2)
+                .foregroundStyle(game.isLive ? .red : .secondary)
+                .padding(.leading, 2)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .liquidGlassPill(tint: game.isLive ? .red.opacity(0.16) : .orange.opacity(0.14))
     }
 }

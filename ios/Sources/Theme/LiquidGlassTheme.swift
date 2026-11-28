@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-enum ImageLoader {
+nonisolated enum ImageLoader {
     static let sharedCache = URLCache(
         memoryCapacity: 50 * 1024 * 1024,
         diskCapacity: 200 * 1024 * 1024,
