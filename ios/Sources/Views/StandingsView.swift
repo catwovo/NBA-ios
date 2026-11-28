@@ -201,14 +201,22 @@ struct StandingsView: View {
     }
 
     private func loadStandings(silent: Bool) async {
-        if !silent { state = .loading }
+        let service = settings.activeService
+        var hasCached = false
+        if !silent, let cached = await service.cachedStandings() {
+            state = .loaded(cached)
+            hasCached = true
+        } else if !silent {
+            state = .loading
+        }
+
         do {
-            let result = try await settings.activeService.fetchStandings()
+            let result = try await service.fetchStandings()
             state = .loaded(result)
         } catch is CancellationError {
             return
         } catch {
-            if !silent { state = .failed(error.localizedDescription) }
+            if !silent && !hasCached { state = .failed(error.localizedDescription) }
         }
     }
 }

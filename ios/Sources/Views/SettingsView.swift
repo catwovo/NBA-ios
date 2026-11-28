@@ -6,6 +6,7 @@ struct SettingsView: View {
     @State private var isTesting = false
     @State private var testStatusMessage: String?
     @State private var testSucceeded = false
+    @State private var cacheSizeText = ""
 
     var body: some View {
         NavigationStack {
@@ -23,6 +24,9 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle(settings.t("设置", "Settings"))
+            .task {
+                cacheSizeText = await NBACacheStore.shared.totalCacheSizeString()
+            }
         }
     }
 
@@ -154,6 +158,31 @@ struct SettingsView: View {
                 Text("\(settings.favoriteTeamIDs.count)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.orange)
+            }
+
+            Divider().opacity(0.3).padding(.vertical, 4)
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(settings.t("本地数据与图片缓存", "Local Data & Image Cache"))
+                        .font(.subheadline)
+                    if !cacheSizeText.isEmpty {
+                        Text(cacheSizeText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Button(settings.t("清除缓存", "Clear Cache")) {
+                    Task {
+                        await NBACacheStore.shared.clearAll()
+                        cacheSizeText = await NBACacheStore.shared.totalCacheSizeString()
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .liquidGlassPill(tint: .red.opacity(0.18))
             }
         }
         .padding(16)

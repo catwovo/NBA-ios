@@ -195,16 +195,22 @@ struct ScoreboardView: View {
     }
 
     private func loadGames(silent: Bool) async {
-        if !silent {
+        let service = settings.activeService
+        var hasCached = false
+        if !silent, let cached = await service.cachedScoreboard(for: selectedDate) {
+            state = .loaded(cached)
+            hasCached = true
+        } else if !silent {
             state = .loading
         }
+
         do {
-            let games = try await settings.activeService.fetchScoreboard(for: selectedDate)
+            let games = try await service.fetchScoreboard(for: selectedDate)
             state = .loaded(games)
         } catch is CancellationError {
             return
         } catch {
-            if !silent {
+            if !silent && !hasCached {
                 state = .failed(error.localizedDescription)
             }
         }

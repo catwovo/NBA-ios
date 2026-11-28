@@ -132,14 +132,22 @@ struct TeamsView: View {
     }
 
     private func loadTeams(silent: Bool) async {
-        if !silent { state = .loading }
+        let service = settings.activeService
+        var hasCached = false
+        if !silent, let cached = await service.cachedTeams() {
+            state = .loaded(cached)
+            hasCached = true
+        } else if !silent {
+            state = .loading
+        }
+
         do {
-            let teams = try await settings.activeService.fetchTeams()
+            let teams = try await service.fetchTeams()
             state = .loaded(teams)
         } catch is CancellationError {
             return
         } catch {
-            if !silent { state = .failed(error.localizedDescription) }
+            if !silent && !hasCached { state = .failed(error.localizedDescription) }
         }
     }
 }
@@ -232,17 +240,10 @@ struct TeamRosterView: View {
             LazyVStack(spacing: 10) {
                 ForEach(players) { player in
                     HStack(spacing: 12) {
-                        AsyncImage(url: player.headshotURL) { phase in
-                            switch phase {
-                            case .success(let image):
-                                image
-                                    .resizable()
-                                    .scaledToFill()
-                            default:
-                                Image(systemName: "person.crop.circle.fill")
-                                    .resizable()
-                                    .foregroundStyle(.secondary.opacity(0.5))
-                            }
+                        CachedAsyncImage(url: player.headshotURL, contentMode: .fill) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .resizable()
+                                .foregroundStyle(.secondary.opacity(0.5))
                         }
                         .frame(width: 44, height: 44)
                         .clipShape(Circle())
@@ -277,14 +278,22 @@ struct TeamRosterView: View {
     }
 
     private func loadRoster(silent: Bool) async {
-        if !silent { state = .loading }
+        let service = settings.activeService
+        var hasCached = false
+        if !silent, let cached = await service.cachedTeamRoster(teamID: teamID) {
+            state = .loaded(cached)
+            hasCached = true
+        } else if !silent {
+            state = .loading
+        }
+
         do {
-            let players = try await settings.activeService.fetchTeamRoster(teamID: teamID)
+            let players = try await service.fetchTeamRoster(teamID: teamID)
             state = .loaded(players)
         } catch is CancellationError {
             return
         } catch {
-            if !silent { state = .failed(error.localizedDescription) }
+            if !silent && !hasCached { state = .failed(error.localizedDescription) }
         }
     }
 }

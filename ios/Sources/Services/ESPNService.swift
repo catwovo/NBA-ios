@@ -23,17 +23,89 @@ struct ESPNService: Sendable {
     let proxyToken: String?
 
     private static let logger = Logger(subsystem: "com.tin.nba.courtglass", category: "ESPNService")
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 12
+        config.timeoutIntervalForResource = 20
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: config)
+    }()
+
+    // MARK: - Cache Keys
+
+    static func localDayKey(for date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyyMMdd"
+        return "scoreboard_\(formatter.string(from: date))"
+    }
+
+    // MARK: - Cache Readers
+
+    func cachedScoreboard(for date: Date) async -> [NBAGame]? {
+        await NBACacheStore.shared.load([NBAGame].self, key: Self.localDayKey(for: date))
+    }
+
+    func cachedGameSummary(gameID: String) async -> GameSummary? {
+        await NBACacheStore.shared.load(GameSummary.self, key: "summary_\(gameID)")
+    }
+
+    func cachedStandings() async -> [ConferenceStandings]? {
+        await NBACacheStore.shared.load([ConferenceStandings].self, key: "standings")
+    }
+
+    func cachedTeams() async -> [NBATeam]? {
+        await NBACacheStore.shared.load([NBATeam].self, key: "teams")
+    }
+
+    func cachedTeamRoster(teamID: String) async -> [NBAPlayer]? {
+        await NBACacheStore.shared.load([NBAPlayer].self, key: "roster_\(teamID)")
+    }
 
     // MARK: - Public Endpoints
 
     func fetchScoreboard(for date: Date) async throws -> [NBAGame] {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        // 使用美东时区映射 NBA 比赛日，确保北京时间上午看到的仍是当天 NBA 赛程
-        formatter.timeZone = TimeZone(identifier: "America/New_York") ?? .current
-        formatter.dateFormat = "yyyyMMdd"
-        let dateString = formatter.string(from: date)
+        let cal = Calendar.current
+        let dayStart = cal.startOfDay(for: date)
+        let prevDay = cal.date(byAdding: .day, value: -1, to: dayStart) ?? dayStart
 
+        let etFormatter = DateFormatter()
+        etFormatter.calendar = Calendar(identifier: .gregorian)
+        etFormatter.timeZone = TimeZone(identifier: "America/New_York") ?? .current
+        etFormatter.dateFormat = "yyyyMMdd"
+
+        // 本地日期（如北京时间）的 NBA 赛程通常横跨美东前一天与当天，并发拉取后按本地日历精准过滤
+        let prevStr = etFormatter.string(from: prevDay)
+        let currStr = etFormatter.string(from: dayStart)
+
+        let combined: [NBAGame]
+        if prevStr == currStr {
+            combined = try await fetchScoreboardRaw(dateString: currStr)
+        } else {
+            async let prevGames = fetchScoreboardRaw(dateString: prevStr)
+            async let currGames = fetchScoreboardRaw(dateString: currStr)
+            let (p, c) = try await (prevGames, currGames)
+            var seen = Set<String>()
+            var merged: [NBAGame] = []
+            for g in p + c where seen.insert(g.id).inserted {
+                merged.append(g)
+            }
+            combined = merged
+        }
+
+        let filtered = combined.filter { game in
+            guard let start = game.startDate else { return true }
+            return cal.isDate(start, inSameDayAs: dayStart)
+        }
+        .sorted { ($0.startDate ?? .distantFuture) < ($1.startDate ?? .distantFuture) }
+
+        await NBACacheStore.shared.save(filtered, key: Self.localDayKey(for: date))
+        return filtered
+    }
+
+    private func fetchScoreboardRaw(dateString: String) async throws -> [NBAGame] {
         let dto: ScoreboardDTO = try await request(
             path: "/scoreboard",
             queryItems: [URLQueryItem(name: "dates", value: dateString)]
@@ -55,19 +127,21 @@ struct ESPNService: Sendable {
             homeID: updatedGame.homeTeam.id
         )
 
-        return GameSummary(
+        let summary = GameSummary(
             game: updatedGame,
             teamStats: teamStats,
             awayPlayers: awayPlayers,
             homePlayers: homePlayers
         )
+        await NBACacheStore.shared.save(summary, key: "summary_\(gameID)")
+        return summary
     }
 
     func fetchStandings() async throws -> [ConferenceStandings] {
         let dto: StandingsDTO = try await request(path: "/standings")
         let children = dto.children ?? []
 
-        return children.map { conf in
+        let result = children.map { conf in
             let isEast = (conf.name ?? "").localizedCaseInsensitiveContains("east")
             let rawEntries = conf.standings?.entries ?? []
 
@@ -118,12 +192,15 @@ struct ESPNService: Sendable {
             )
         }
         .sorted { $0.isEastern && !$1.isEastern }
+
+        await NBACacheStore.shared.save(result, key: "standings")
+        return result
     }
 
     func fetchTeams() async throws -> [NBATeam] {
         let dto: TeamsListDTO = try await request(path: "/teams")
         let rawTeams = dto.sports?.first?.leagues?.first?.teams ?? []
-        return rawTeams.compactMap { wrapper in
+        let teams = rawTeams.compactMap { wrapper -> NBATeam? in
             guard let t = wrapper.team, let id = t.id else { return nil }
             return NBATeam(
                 id: id,
@@ -135,12 +212,15 @@ struct ESPNService: Sendable {
             )
         }
         .sorted { $0.abbreviation < $1.abbreviation }
+
+        await NBACacheStore.shared.save(teams, key: "teams")
+        return teams
     }
 
     func fetchTeamRoster(teamID: String) async throws -> [NBAPlayer] {
         let dto: RosterDTO = try await request(path: "/teams/\(teamID)/roster")
         let athletes = dto.athletes ?? []
-        return athletes.compactMap { a in
+        let players = athletes.compactMap { a -> NBAPlayer? in
             guard let id = a.id, let name = a.fullName else { return nil }
             return NBAPlayer(
                 id: id,
@@ -153,6 +233,8 @@ struct ESPNService: Sendable {
                 headshotURL: URL(string: a.headshot?.href ?? "")
             )
         }
+        await NBACacheStore.shared.save(players, key: "roster_\(teamID)")
+        return players
     }
 
     func checkHealth() async throws -> Bool {
@@ -166,7 +248,10 @@ struct ESPNService: Sendable {
         path: String,
         queryItems: [URLQueryItem] = []
     ) async throws -> T {
-        let cleanedBase = baseURLString.hasSuffix("/") ? String(baseURLString.dropLast()) : baseURLString
+        var cleanedBase = baseURLString.hasSuffix("/") ? String(baseURLString.dropLast()) : baseURLString
+        if path == "/standings", cleanedBase.contains("/apis/site/v2/") {
+            cleanedBase = cleanedBase.replacingOccurrences(of: "/apis/site/v2/", with: "/apis/v2/")
+        }
         guard var components = URLComponents(string: cleanedBase + path) else {
             throw ESPNServiceError.invalidURL
         }
@@ -188,7 +273,7 @@ struct ESPNService: Sendable {
             req.setValue(proxyToken, forHTTPHeaderField: "X-Proxy-Token")
         }
 
-        let (data, response) = try await URLSession.shared.data(for: req)
+        let (data, response) = try await Self.session.data(for: req)
         if let http = response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
             Self.logger.error("HTTP \(http.statusCode) for \(url.absoluteString, privacy: .public)")
             throw ESPNServiceError.httpStatus(http.statusCode)

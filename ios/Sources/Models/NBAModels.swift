@@ -7,13 +7,13 @@ enum LoadState<Value: Sendable>: Sendable {
     case failed(String)
 }
 
-enum GameStatusKind: String, Sendable, Hashable {
+enum GameStatusKind: String, Codable, Sendable, Hashable {
     case scheduled
     case live
     case final
 }
 
-struct GameTeamSide: Identifiable, Hashable, Sendable {
+struct GameTeamSide: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let abbreviation: String
     let displayName: String
@@ -24,7 +24,7 @@ struct GameTeamSide: Identifiable, Hashable, Sendable {
     let lineScores: [String]
 }
 
-struct NBAGame: Identifiable, Hashable, Sendable {
+struct NBAGame: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let startDate: Date?
     let statusKind: GameStatusKind
@@ -63,7 +63,7 @@ struct NBAGame: Identifiable, Hashable, Sendable {
     }
 }
 
-struct TeamStatComparison: Identifiable, Hashable, Sendable {
+struct TeamStatComparison: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let zhLabel: String
     let enLabel: String
@@ -75,7 +75,7 @@ struct TeamStatComparison: Identifiable, Hashable, Sendable {
     }
 }
 
-struct PlayerBoxScore: Identifiable, Hashable, Sendable {
+struct PlayerBoxScore: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let name: String
     let shortName: String
@@ -96,14 +96,14 @@ struct PlayerBoxScore: Identifiable, Hashable, Sendable {
     let plusMinus: String
 }
 
-struct GameSummary: Sendable {
+struct GameSummary: Codable, Sendable {
     let game: NBAGame
     let teamStats: [TeamStatComparison]
     let awayPlayers: [PlayerBoxScore]
     let homePlayers: [PlayerBoxScore]
 }
 
-struct StandingEntry: Identifiable, Hashable, Sendable {
+struct StandingEntry: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let rank: Int
     let teamID: String
@@ -118,7 +118,7 @@ struct StandingEntry: Identifiable, Hashable, Sendable {
     let lastTen: String
 }
 
-struct ConferenceStandings: Identifiable, Hashable, Sendable {
+struct ConferenceStandings: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let isEastern: Bool
     let entries: [StandingEntry]
@@ -131,7 +131,7 @@ struct ConferenceStandings: Identifiable, Hashable, Sendable {
     }
 }
 
-struct NBATeam: Identifiable, Hashable, Sendable {
+struct NBATeam: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let abbreviation: String
     let displayName: String
@@ -140,7 +140,7 @@ struct NBATeam: Identifiable, Hashable, Sendable {
     let colorHex: String
 }
 
-struct NBAPlayer: Identifiable, Hashable, Sendable {
+struct NBAPlayer: Identifiable, Codable, Hashable, Sendable {
     let id: String
     let fullName: String
     let jersey: String

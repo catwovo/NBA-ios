@@ -1,4 +1,63 @@
 import SwiftUI
+import UIKit
+
+enum ImageLoader {
+    static let sharedCache = URLCache(
+        memoryCapacity: 50 * 1024 * 1024,
+        diskCapacity: 200 * 1024 * 1024,
+        diskPath: "NBAImageCache"
+    )
+
+    private static let session: URLSession = {
+        let config = URLSessionConfiguration.default
+        config.urlCache = sharedCache
+        config.requestCachePolicy = .returnCacheDataElseLoad
+        config.timeoutIntervalForRequest = 10
+        return URLSession(configuration: config)
+    }()
+
+    static func loadImage(from url: URL) async -> UIImage? {
+        let req = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 10)
+        if let cached = sharedCache.cachedResponse(for: req),
+           let img = UIImage(data: cached.data) {
+            return img
+        }
+        guard let (data, response) = try? await session.data(for: req),
+              let img = UIImage(data: data) else {
+            return nil
+        }
+        let cachedResp = CachedURLResponse(response: response, data: data)
+        sharedCache.storeCachedResponse(cachedResp, for: req)
+        return img
+    }
+}
+
+struct CachedAsyncImage<Placeholder: View>: View {
+    let url: URL?
+    var contentMode: ContentMode = .fit
+    @ViewBuilder let placeholder: () -> Placeholder
+
+    @State private var uiImage: UIImage?
+
+    var body: some View {
+        Group {
+            if let uiImage {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+            } else {
+                placeholder()
+            }
+        }
+        .task(id: url) {
+            guard let url else {
+                uiImage = nil
+                return
+            }
+            uiImage = await ImageLoader.loadImage(from: url)
+        }
+    }
+}
 
 struct CourtBackdrop: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -30,21 +89,14 @@ struct TeamLogoView: View {
     var size: CGFloat = 36
 
     var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let image):
-                image
-                    .resizable()
-                    .scaledToFit()
-            default:
-                Circle()
-                    .fill(TeamDirectory.accentColor(for: abbreviation).gradient)
-                    .overlay {
-                        Text(abbreviation.prefix(3))
-                            .font(.system(size: size * 0.30, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                    }
-            }
+        CachedAsyncImage(url: url, contentMode: .fit) {
+            Circle()
+                .fill(TeamDirectory.accentColor(for: abbreviation).gradient)
+                .overlay {
+                    Text(abbreviation.prefix(3))
+                        .font(.system(size: size * 0.30, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                }
         }
         .frame(width: size, height: size)
     }

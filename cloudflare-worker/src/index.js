@@ -1,21 +1,22 @@
 const ESPN_ORIGIN = "https://site.api.espn.com";
-const ESPN_PREFIX = "/apis/site/v2/sports/basketball/nba";
+const ESPN_SITE_PREFIX = "/apis/site/v2/sports/basketball/nba";
+const ESPN_V2_PREFIX = "/apis/v2/sports/basketball/nba";
 
 // 允许转发的 ESPN NBA 路径白名单与缓存秒数
 const ROUTE_RULES = [
-  { pattern: /^\/scoreboard$/, ttl: 15 },
-  { pattern: /^\/summary$/, ttl: 15 },
-  { pattern: /^\/standings$/, ttl: 300 },
-  { pattern: /^\/teams$/, ttl: 3600 },
-  { pattern: /^\/teams\/\d+$/, ttl: 600 },
-  { pattern: /^\/teams\/\d+\/roster$/, ttl: 600 },
-  { pattern: /^\/teams\/\d+\/schedule$/, ttl: 300 },
+  { pattern: /^\/scoreboard$/, ttl: 15, prefix: ESPN_SITE_PREFIX },
+  { pattern: /^\/summary$/, ttl: 15, prefix: ESPN_SITE_PREFIX },
+  { pattern: /^\/standings$/, ttl: 300, prefix: ESPN_V2_PREFIX },
+  { pattern: /^\/teams$/, ttl: 3600, prefix: ESPN_SITE_PREFIX },
+  { pattern: /^\/teams\/\d+$/, ttl: 600, prefix: ESPN_SITE_PREFIX },
+  { pattern: /^\/teams\/\d+\/roster$/, ttl: 600, prefix: ESPN_SITE_PREFIX },
+  { pattern: /^\/teams\/\d+\/schedule$/, ttl: 300, prefix: ESPN_SITE_PREFIX },
 ];
 
-function matchTTL(pathname) {
+function matchRule(pathname) {
   for (const rule of ROUTE_RULES) {
     if (rule.pattern.test(pathname)) {
-      return rule.ttl;
+      return rule;
     }
   }
   return null;
@@ -69,24 +70,27 @@ export default {
 
     // 兼容调用方传入 /scoreboard 或完整 /apis/site/v2/sports/basketball/nba/scoreboard
     let normalizedPath = url.pathname;
-    if (normalizedPath.startsWith(ESPN_PREFIX)) {
-      normalizedPath = normalizedPath.slice(ESPN_PREFIX.length);
+    if (normalizedPath.startsWith(ESPN_SITE_PREFIX)) {
+      normalizedPath = normalizedPath.slice(ESPN_SITE_PREFIX.length);
+    } else if (normalizedPath.startsWith(ESPN_V2_PREFIX)) {
+      normalizedPath = normalizedPath.slice(ESPN_V2_PREFIX.length);
     }
     normalizedPath = normalizedPath.replace(/\/+$/, "") || "/";
 
-    const ttl = matchTTL(normalizedPath);
-    if (ttl === null) {
+    const rule = matchRule(normalizedPath);
+    if (rule === null) {
       return new Response(JSON.stringify({ error: "Endpoint not allowed" }), {
         status: 403,
         headers: corsHeaders({ "Content-Type": "application/json" }),
       });
     }
 
+    const ttl = rule.ttl;
     // 构造上游 ESPN URL（剔除 token 参数）
     const upstreamParams = new URLSearchParams(url.searchParams);
     upstreamParams.delete("token");
     const query = upstreamParams.toString();
-    const upstreamUrl = `${ESPN_ORIGIN}${ESPN_PREFIX}${normalizedPath}${query ? `?${query}` : ""}`;
+    const upstreamUrl = `${ESPN_ORIGIN}${rule.prefix}${normalizedPath}${query ? `?${query}` : ""}`;
 
     // Cloudflare Edge Cache
     const cache = caches.default;
