@@ -18,6 +18,7 @@ enum AppLanguage: String, CaseIterable, Identifiable, Sendable {
 @Observable
 final class AppSettings {
     static let defaultESPNBaseURL = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba"
+    static let defaultProxyBaseURL = "https://nba-espn-proxy.catwovo.workers.dev"
 
     private enum Keys {
         static let language = "nba.settings.language"
@@ -53,8 +54,13 @@ final class AppSettings {
         let defaults = UserDefaults.standard
         let savedLang = defaults.string(forKey: Keys.language) ?? AppLanguage.zh.rawValue
         self.language = AppLanguage(rawValue: savedLang) ?? .zh
-        self.useCloudflareProxy = defaults.bool(forKey: Keys.useCloudflareProxy)
-        self.proxyBaseURL = defaults.string(forKey: Keys.proxyBaseURL) ?? ""
+        if defaults.object(forKey: Keys.useCloudflareProxy) == nil {
+            self.useCloudflareProxy = true
+        } else {
+            self.useCloudflareProxy = defaults.bool(forKey: Keys.useCloudflareProxy)
+        }
+        let savedProxyURL = defaults.string(forKey: Keys.proxyBaseURL)
+        self.proxyBaseURL = (savedProxyURL?.isEmpty ?? true) ? Self.defaultProxyBaseURL : savedProxyURL!
         self.proxyToken = defaults.string(forKey: Keys.proxyToken) ?? ""
         let savedFavs = defaults.stringArray(forKey: Keys.favoriteTeamIDs) ?? []
         self.favoriteTeamIDs = Set(savedFavs)

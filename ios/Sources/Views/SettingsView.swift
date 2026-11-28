@@ -8,16 +8,14 @@ struct SettingsView: View {
     @State private var testSucceeded = false
 
     var body: some View {
-        @Bindable var bindableSettings = settings
-
         NavigationStack {
             ZStack {
                 CourtBackdrop()
 
                 ScrollView {
                     VStack(spacing: 16) {
-                        languageSection(bindableSettings)
-                        cloudflareSection(bindableSettings)
+                        languageSection
+                        cloudflareSection
                         infoSection
                     }
                     .padding(.horizontal, 16)
@@ -28,10 +26,10 @@ struct SettingsView: View {
         }
     }
 
-    private func languageSection(_ settings: Bindable<AppSettings>) -> some View {
+    private var languageSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Label(
-                self.settings.t("显示语言", "Display Language"),
+                settings.t("显示语言", "Display Language"),
                 systemImage: "globe"
             )
             .font(.headline)
@@ -39,10 +37,10 @@ struct SettingsView: View {
             GlassEffectContainer(spacing: 10) {
                 HStack(spacing: 10) {
                     ForEach(AppLanguage.allCases) { lang in
-                        let selected = self.settings.language == lang
+                        let selected = settings.language == lang
                         Button {
                             withAnimation(.snappy) {
-                                self.settings.language = lang
+                                settings.language = lang
                             }
                         } label: {
                             Text(lang.label)
@@ -60,26 +58,28 @@ struct SettingsView: View {
         .liquidGlassCard(cornerRadius: 24)
     }
 
-    private func cloudflareSection(_ settings: Bindable<AppSettings>) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private var cloudflareSection: some View {
+        @Bindable var bindable = settings
+
+        return VStack(alignment: .leading, spacing: 14) {
             Label(
-                self.settings.t("Cloudflare 中转代理", "Cloudflare Proxy"),
+                settings.t("Cloudflare 中转代理", "Cloudflare Proxy"),
                 systemImage: "cloud.fill"
             )
             .font(.headline)
 
             Toggle(
-                self.settings.t("启用 Cloudflare Workers 中转", "Use Cloudflare Workers Proxy"),
-                isOn: settings.useCloudflareProxy
+                settings.t("启用 Cloudflare Workers 中转", "Use Cloudflare Workers Proxy"),
+                isOn: $bindable.useCloudflareProxy
             )
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(self.settings.t("Worker 地址（建议绑定自定义域名）", "Worker Base URL"))
+                Text(settings.t("Worker 地址（建议绑定自定义域名）", "Worker Base URL"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextField(
                     "https://nba.yourdomain.com",
-                    text: settings.proxyBaseURL
+                    text: $bindable.proxyBaseURL
                 )
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -89,12 +89,12 @@ struct SettingsView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text(self.settings.t("访问令牌（可选，对应 PROXY_TOKEN）", "Access Token (Optional)"))
+                Text(settings.t("访问令牌（可选，对应 PROXY_TOKEN）", "Access Token (Optional)"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 SecureField(
-                    self.settings.t("未设置可留空", "Leave blank if unused"),
-                    text: settings.proxyToken
+                    settings.t("未设置可留空", "Leave blank if unused"),
+                    text: $bindable.proxyToken
                 )
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -112,7 +112,7 @@ struct SettingsView: View {
                         } else {
                             Image(systemName: "bolt.horizontal.circle.fill")
                         }
-                        Text(self.settings.t("测试接口连接", "Test Connection"))
+                        Text(settings.t("测试接口连接", "Test Connection"))
                             .font(.subheadline.weight(.semibold))
                     }
                     .padding(.horizontal, 16)
