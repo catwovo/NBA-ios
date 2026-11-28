@@ -1,0 +1,11 @@
+# Xcode & Swift
+ios/*.xcodeproj/
+ios/build/
+.DS_Store
+*.ipa
+*.xcuserstate
+
+# Cloudflare Worker
+cloudflare-worker/node_modules/
+cloudflare-worker/.wrangler/
+cloudflare-worker/.dev.vars

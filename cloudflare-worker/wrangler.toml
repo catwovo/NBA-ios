@@ -1,0 +1,8 @@
+name = "nba-espn-proxy"
+main = "src/index.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+# 可选：如果需要简单防盗链，可在 Cloudflare 后台 Secret 或此处设置自定义密钥
+# 留空表示不校验客户端 Token
+PROXY_TOKEN = ""
